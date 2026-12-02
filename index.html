@@ -35,6 +35,9 @@ h1{font-size:1.35rem;margin:0 0 4px}
 .chart{display:flex;align-items:flex-end;gap:2px;height:70px;direction:ltr}
 .chart i{flex:1;background:var(--bar);border-radius:2px 2px 0 0;min-height:2px}
 .axis{display:flex;justify-content:space-between;direction:ltr;font-size:.72rem;color:var(--mute);margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border-radius:999px;padding:3px 10px;font-size:.85rem}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
 .peak{font-size:.85rem;color:var(--mute);margin-top:8px}
 footer{font-size:.8rem;color:var(--mute);margin-top:16px}
 footer a{color:inherit}
@@ -76,9 +79,12 @@ function demoData(){
   return {
     demo:true, model_run:t0.toISOString(), updated:new Date().toISOString(), step_hours:6, times,
     regions:[
-      {id:"north_judean", name:"צפון מדבר יהודה", mm6:mk(3,14)},
-      {id:"south_judean", name:"דרום מדבר יהודה", mm6:mk(4,7)},
-      {id:"negev",        name:"נגב",            mm6:mk(6,3)}
+      {id:"north_judean", name:"צפון מדבר יהודה", streams:[
+        {id:"og",name:"אוג",mm6:mk(3,14)},{id:"kidron",name:"קדרון",mm6:mk(3,11)},{id:"qumran",name:"קומראן",mm6:mk(4,9)}]},
+      {id:"south_judean", name:"דרום מדבר יהודה", streams:[
+        {id:"darga",name:"דרגה",mm6:mk(4,7)},{id:"hever",name:"חבר",mm6:mk(4,5)},{id:"arugot",name:"ערוגות",mm6:mk(5,6)}]},
+      {id:"negev", name:"נגב", streams:[
+        {id:"hemar",name:"חמר",mm6:mk(6,3)},{id:"rahaf",name:"רחף",mm6:mk(6,4)},{id:"tzeelim",name:"צאלים",mm6:mk(6,5)}]}
     ]
   };
 }
@@ -102,11 +108,15 @@ function render(data){
   const root = document.getElementById("cards");
   root.innerHTML = "";
   data.regions.forEach(rg=>{
-    const h = rg.mm6 || [];
+    const streams = rg.streams || [];
+    const h = streams.length ? streams[0].mm6.map((_,i)=>Math.max(...streams.map(st=>st.mm6[i]||0))) : (rg.mm6 || []);
     const s6=maxWindow(h,1), s12=maxWindow(h,2), s24=maxWindow(h,4);
     const total = h.reduce((s,v)=>s+v,0);
     const t = CONFIG.thresholds[rg.id] || [5,12,25];
-    const lvl = s6>=t[2]?3 : s6>=t[1]?2 : s6>=t[0]?1 : 0;
+    const levelOf = v => v>=t[2]?3 : v>=t[1]?2 : v>=t[0]?1 : 0;
+    const lvl = levelOf(s6);
+    const chips = streams.map(st=>{ const m=maxWindow(st.mm6,1), l=levelOf(m);
+      return '<span class="chip '+LEVELS[l].cls+'"><i></i>'+st.name+' <b>'+m.toFixed(1)+'</b></span>'; }).join("");
     const peak = Math.max(...h,0), peakIdx = h.indexOf(peak);
     const top = Math.max(peak,1);
     const el = document.createElement("section");
@@ -118,6 +128,7 @@ function render(data){
       '</div>'+
       '<div class="chart">'+h.map((v,i)=>'<i title="'+fmt(data.times[i])+': '+v+' מ״מ" style="height:'+Math.max(3,v/top*100)+'%"></i>').join("")+'</div>'+
       '<div class="axis"><span>'+fmt(data.times[0])+'</span><span>'+fmt(data.times[h.length-1])+'</span></div>'+
+      (chips?'<div class="chips">'+chips+'</div>':'')+
       '<div class="peak">'+(peak>0 ? 'שיא: '+peak.toFixed(1)+' מ״מ ב-6 שעות, עד '+fmt(data.times[peakIdx]) : 'אין גשם צפוי')+'</div>';
     el.querySelector("h2").textContent = rg.name;
     root.appendChild(el);

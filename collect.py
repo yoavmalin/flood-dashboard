@@ -17,14 +17,34 @@ INDEX = BASE + "/he/model_maps/P"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
-# Region boxes as fractions of the full image (x0, y0, x1, y1).
-# Calibrated by eye on a 380x760 image: check with --image and adjust.
-W0, H0 = 380, 760
-REGIONS = [
-    ("north_judean", "צפון מדבר יהודה", (272, 378, 296, 412)),
-    ("south_judean", "דרום מדבר יהודה", (262, 412, 284, 458)),
-    ("negev",        "נגב",            (211, 464, 262, 535)),
+# Catchment boxes per stream as (lat_s, lat_n, lon_w, lon_e): approximate headwater-to-Dead-Sea areas.
+# Converted to pixels using a calibration made by eye on a 380x760 map image.
+GROUPS = [
+    ("north_judean", "צפון מדבר יהודה", [
+        ("og",     "אוג",     (31.72, 31.82, 35.25, 35.42)),
+        ("kidron", "קדרון",   (31.65, 31.80, 35.20, 35.40)),
+        ("qumran", "קומראן",  (31.72, 31.80, 35.33, 35.45)),
+    ]),
+    ("south_judean", "דרום מדבר יהודה", [
+        ("darga",  "דרגה",    (31.55, 31.65, 35.22, 35.40)),
+        ("hever",  "חבר",     (31.38, 31.48, 35.20, 35.40)),
+        ("arugot", "ערוגות",  (31.43, 31.53, 35.15, 35.38)),
+    ]),
+    ("negev", "נגב", [
+        ("hemar",   "חמר",    (30.95, 31.15, 35.00, 35.35)),
+        ("rahaf",   "רחף",    (31.22, 31.34, 35.20, 35.38)),
+        ("tzeelim", "צאלים",  (31.18, 31.36, 35.05, 35.30)),
+    ]),
 ]
+W0, H0 = 380, 760
+
+
+def to_box(latlon):
+    s, n, w, e = latlon
+    px = lambda lon: 297 + (lon - 35.45) * 101
+    py = lambda lat: 385 + (31.77 - lat) * 118
+    return (px(w), py(n), px(e), py(s))
+
 
 # Legend: RGB -> representative mm per 6 hours (bin midpoint).
 LEGEND = [
@@ -60,24 +80,23 @@ def classify(px):
 
 
 def sample(img):
-    """Per-region rain stats (mm/6h) from one map image."""
+    """Per-stream rain stats (mm/6h) from one map image."""
     img = img.convert("RGB")
     w, h = img.size
     out = {}
-    for rid, _name, (x0, y0, x1, y1) in REGIONS:
-        box = (int(x0 / W0 * w), int(y0 / H0 * h), int(x1 / W0 * w), int(y1 / H0 * h))
-        vals = []
-        for y in range(box[1], box[3]):
-            for x in range(box[0], box[2]):
-                v = classify(img.getpixel((x, y)))
-                if v is not None:
-                    vals.append(v)
-        vals.sort()
-        if vals:
-            p90 = vals[min(len(vals) - 1, int(len(vals) * 0.9))]
-            out[rid] = {"p90": p90, "max": vals[-1], "mean": round(sum(vals) / len(vals), 2)}
-        else:
-            out[rid] = {"p90": 0.0, "max": 0.0, "mean": 0.0}
+    for _gid, _gname, streams in GROUPS:
+        for sid, _name, latlon in streams:
+            x0, y0, x1, y1 = to_box(latlon)
+            box = (int(x0 / W0 * w), int(y0 / H0 * h), int(x1 / W0 * w), int(y1 / H0 * h))
+            vals = []
+            for y in range(box[1], box[3]):
+                for x in range(box[0], box[2]):
+                    v = classify(img.getpixel((x, y)))
+                    if v is not None:
+                        vals.append(v)
+            vals.sort()
+            p90 = vals[min(len(vals) - 1, int(len(vals) * 0.9))] if vals else 0.0
+            out[sid] = {"p90": p90, "max": vals[-1] if vals else 0.0}
     return out
 
 
@@ -114,7 +133,7 @@ def main():
     maps = runs[run]["il"]["Surface"]["precPoster"]["Z-2"]
     times = sorted(maps)
 
-    series = {rid: [] for rid, _, _ in REGIONS}
+    series = {sid: [] for _g, _n, ss in GROUPS for sid, _x, _y in ss}
     for t in times:
         r = s.get(BASE + maps[t], timeout=60)
         r.raise_for_status()
@@ -129,10 +148,10 @@ def main():
         "step_hours": 6,
         "times": [iso(t) for t in times],  # end of each 6h accumulation
         "regions": [
-            {"id": rid, "name": name,
-             "mm6": [p["p90"] for p in series[rid]],
-             "mm6_max": [p["max"] for p in series[rid]]}
-            for rid, name, _ in REGIONS
+            {"id": gid, "name": gname,
+             "streams": [{"id": sid, "name": name, "mm6": [p["p90"] for p in series[sid]]}
+                         for sid, name, _ in streams]}
+            for gid, gname, streams in GROUPS
         ],
     }
     with open(a.out, "w", encoding="utf-8") as f:
