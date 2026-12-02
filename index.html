@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תחזית שטפונות – מדבר יהודה והנגב</title>
+<style>
+:root{
+  --bg:#eef1f0; --card:#ffffff; --ink:#14232b; --mute:#5d6e75; --line:#d5dcdc;
+  --g:#2f9e6e; --y:#e0b21f; --o:#e8782a; --r:#c8372d; --bar:#9fb3bb;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1a1f; --card:#17262d; --ink:#e8eff1; --mute:#93a6ae; --line:#2a3d46; --bar:#4a6671;
+    color-scheme: dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Arial,sans-serif;padding:16px;max-width:900px;margin-inline:auto}
+header{margin-bottom:14px}
+h1{font-size:1.35rem;margin:0 0 4px}
+.meta{color:var(--mute);font-size:.85rem}
+.demo{display:none;background:var(--y);color:#222;padding:6px 10px;border-radius:6px;font-size:.85rem;margin:8px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;border-inline-start:8px solid var(--c,var(--g))}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.top h2{font-size:1.1rem;margin:0}
+.badge{background:var(--c);color:#fff;font-weight:700;padding:3px 12px;border-radius:999px;font-size:.9rem}
+.y .badge{color:#222}
+.sums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0;text-align:center}
+.sums div{background:var(--bg);border-radius:8px;padding:6px 2px}
+.sums b{display:block;font-size:1.15rem}
+.sums span{font-size:.75rem;color:var(--mute)}
+.chart{display:flex;align-items:flex-end;gap:2px;height:70px;direction:ltr}
+.chart i{flex:1;background:var(--bar);border-radius:2px 2px 0 0;min-height:2px}
+.axis{display:flex;justify-content:space-between;direction:ltr;font-size:.72rem;color:var(--mute);margin-top:2px}
+.peak{font-size:.85rem;color:var(--mute);margin-top:8px}
+footer{font-size:.8rem;color:var(--mute);margin-top:16px}
+footer a{color:inherit}
+.g{--c:var(--g)} .y{--c:var(--y)} .o{--c:var(--o)} .r{--c:var(--r)}
+</style>
+</head>
+<body>
+<header>
+  <h1>תחזית שטפונות – מודל COSMO-IL</h1>
+  <div class="meta" id="meta">טוען…</div>
+  <div class="demo" id="demo">נתוני דמה – הדשבורד עדיין לא מחובר לנתונים אמיתיים.</div>
+</header>
+<main id="cards"></main>
+<footer>
+  הערכה אוטומטית המבוססת על גשם חזוי בלבד, ולא תחזית שטפונות רשמית. הספים טרם כוילו.
+  לאזהרות רשמיות: <a href="https://ims.gov.il/he/imsWarnings?gid=18" target="_blank" rel="noopener">השירות המטאורולוגי</a>.
+</footer>
+<script>
+// ספי סיכון לפי גשם מצטבר ב-6 שעות (מ"מ): [צהוב, כתום, אדום]. ערכי התחלה בלבד – יש לכייל.
+const CONFIG = {
+  refreshMinutes: 10,
+  thresholds: {
+    north_judean: [5, 12, 25],
+    south_judean: [4, 10, 20],
+    negev:        [6, 15, 30]
+  }
+};
+const LEVELS = [
+  {cls:"g", label:"נמוך"},
+  {cls:"y", label:"בינוני"},
+  {cls:"o", label:"גבוה"},
+  {cls:"r", label:"גבוה מאוד"}
+];
+
+function demoData(){
+  const start = new Date(); start.setMinutes(0,0,0);
+  const mk = (peakAt, peak) => Array.from({length:48},(_,i)=>{
+    const d = i - peakAt; return +Math.max(0, peak*Math.exp(-d*d/18) + (i%5)*0.05).toFixed(1);
+  });
+  return {
+    demo:true, model_run:start.toISOString(), updated:new Date().toISOString(), start:start.toISOString(),
+    regions:[
+      {id:"north_judean", name:"צפון מדבר יהודה", hourly_mm:mk(14,6)},
+      {id:"south_judean", name:"דרום מדבר יהודה", hourly_mm:mk(20,3)},
+      {id:"negev",        name:"נגב",            hourly_mm:mk(30,1.2)}
+    ]
+  };
+}
+
+async function loadData(){
+  try{
+    const r = await fetch("data.json?t="+Date.now(), {cache:"no-store"});
+    if(!r.ok) throw new Error(r.status);
+    return await r.json();
+  }catch(e){ return demoData(); }
+}
+
+const maxWindow = (a,n)=>{ let m=0; for(let i=0;i+n<=a.length;i++){ m=Math.max(m,a.slice(i,i+n).reduce((s,v)=>s+v,0)); } return m; };
+const fmt = d => new Date(d).toLocaleString("he-IL",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"});
+
+function render(data){
+  document.getElementById("demo").style.display = data.demo ? "block" : "none";
+  document.getElementById("meta").textContent =
+    "ריצת מודל: " + fmt(data.model_run) + " • עודכן: " + fmt(data.updated);
+  const start = new Date(data.start || data.model_run);
+  const root = document.getElementById("cards");
+  root.innerHTML = "";
+  data.regions.forEach(rg=>{
+    const h = rg.hourly_mm || [];
+    const s1=maxWindow(h,1), s3=maxWindow(h,3), s6=maxWindow(h,6), s24=maxWindow(h,24);
+    const t = CONFIG.thresholds[rg.id] || [5,12,25];
+    const lvl = s6>=t[2]?3 : s6>=t[1]?2 : s6>=t[0]?1 : 0;
+    const peakIdx = h.indexOf(Math.max(...h));
+    const peakTime = new Date(start.getTime()+peakIdx*3600e3);
+    const top = Math.max(...h,1);
+    const el = document.createElement("section");
+    el.className = "card "+LEVELS[lvl].cls;
+    el.innerHTML =
+      '<div class="top"><h2></h2><span class="badge">'+LEVELS[lvl].label+'</span></div>'+
+      '<div class="sums">'+
+        [["שעה",s1],["3 שעות",s3],["6 שעות",s6],["24 שעות",s24]].map(x=>'<div><b>'+x[1].toFixed(1)+'</b><span>'+x[0]+' (מ"מ)</span></div>').join("")+
+      '</div>'+
+      '<div class="chart">'+h.map(v=>'<i title="'+v+' מ&quot;מ" style="height:'+Math.max(3,v/top*100)+'%"></i>').join("")+'</div>'+
+      '<div class="axis"><span>עכשיו</span><span>+24 ש׳</span><span>+48 ש׳</span></div>'+
+      '<div class="peak">שיא גשם צפוי: '+(Math.max(...h)>0 ? fmt(peakTime) : "אין גשם צפוי")+'</div>';
+    el.querySelector("h2").textContent = rg.name;
+    root.appendChild(el);
+  });
+}
+
+async function tick(){ render(await loadData()); }
+tick();
+setInterval(tick, CONFIG.refreshMinutes*60e3);
+</script>
+</body>
+</html>
