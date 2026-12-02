@@ -53,7 +53,7 @@ footer a{color:inherit}
   לאזהרות רשמיות: <a href="https://ims.gov.il/he/imsWarnings?gid=18" target="_blank" rel="noopener">השירות המטאורולוגי</a>.
 </footer>
 <script>
-// ספי סיכון לפי גשם מצטבר ב-6 שעות (מ"מ): [צהוב, כתום, אדום]. ערכי התחלה בלבד – יש לכייל.
+// ספי סיכון לפי גשם ב-6 שעות (מ"מ, אחוזון 90 באזור): [בינוני, גבוה, גבוה מאוד]. ערכי התחלה – יש לכייל.
 const CONFIG = {
   refreshMinutes: 10,
   thresholds: {
@@ -70,16 +70,15 @@ const LEVELS = [
 ];
 
 function demoData(){
-  const start = new Date(); start.setMinutes(0,0,0);
-  const mk = (peakAt, peak) => Array.from({length:48},(_,i)=>{
-    const d = i - peakAt; return +Math.max(0, peak*Math.exp(-d*d/18) + (i%5)*0.05).toFixed(1);
-  });
+  const t0 = new Date(); t0.setUTCMinutes(0,0,0);
+  const times = Array.from({length:15},(_,i)=>new Date(t0.getTime()+(i+1)*6*3600e3).toISOString());
+  const mk = (at, peak) => Array.from({length:15},(_,i)=>+Math.max(0, peak*Math.exp(-((i-at)**2)/4)).toFixed(1));
   return {
-    demo:true, model_run:start.toISOString(), updated:new Date().toISOString(), start:start.toISOString(),
+    demo:true, model_run:t0.toISOString(), updated:new Date().toISOString(), step_hours:6, times,
     regions:[
-      {id:"north_judean", name:"צפון מדבר יהודה", hourly_mm:mk(14,6)},
-      {id:"south_judean", name:"דרום מדבר יהודה", hourly_mm:mk(20,3)},
-      {id:"negev",        name:"נגב",            hourly_mm:mk(30,1.2)}
+      {id:"north_judean", name:"צפון מדבר יהודה", mm6:mk(3,14)},
+      {id:"south_judean", name:"דרום מדבר יהודה", mm6:mk(4,7)},
+      {id:"negev",        name:"נגב",            mm6:mk(6,3)}
     ]
   };
 }
@@ -92,34 +91,34 @@ async function loadData(){
   }catch(e){ return demoData(); }
 }
 
+// סכום מקסימלי של n תקופות רצופות (כל תקופה = 6 שעות)
 const maxWindow = (a,n)=>{ let m=0; for(let i=0;i+n<=a.length;i++){ m=Math.max(m,a.slice(i,i+n).reduce((s,v)=>s+v,0)); } return m; };
-const fmt = d => new Date(d).toLocaleString("he-IL",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"});
+const fmt = d => new Date(d).toLocaleString("he-IL",{weekday:"short",day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"});
 
 function render(data){
   document.getElementById("demo").style.display = data.demo ? "block" : "none";
   document.getElementById("meta").textContent =
     "ריצת מודל: " + fmt(data.model_run) + " • עודכן: " + fmt(data.updated);
-  const start = new Date(data.start || data.model_run);
   const root = document.getElementById("cards");
   root.innerHTML = "";
   data.regions.forEach(rg=>{
-    const h = rg.hourly_mm || [];
-    const s1=maxWindow(h,1), s3=maxWindow(h,3), s6=maxWindow(h,6), s24=maxWindow(h,24);
+    const h = rg.mm6 || [];
+    const s6=maxWindow(h,1), s12=maxWindow(h,2), s24=maxWindow(h,4);
+    const total = h.reduce((s,v)=>s+v,0);
     const t = CONFIG.thresholds[rg.id] || [5,12,25];
     const lvl = s6>=t[2]?3 : s6>=t[1]?2 : s6>=t[0]?1 : 0;
-    const peakIdx = h.indexOf(Math.max(...h));
-    const peakTime = new Date(start.getTime()+peakIdx*3600e3);
-    const top = Math.max(...h,1);
+    const peak = Math.max(...h,0), peakIdx = h.indexOf(peak);
+    const top = Math.max(peak,1);
     const el = document.createElement("section");
     el.className = "card "+LEVELS[lvl].cls;
     el.innerHTML =
       '<div class="top"><h2></h2><span class="badge">'+LEVELS[lvl].label+'</span></div>'+
       '<div class="sums">'+
-        [["שעה",s1],["3 שעות",s3],["6 שעות",s6],["24 שעות",s24]].map(x=>'<div><b>'+x[1].toFixed(1)+'</b><span>'+x[0]+' (מ"מ)</span></div>').join("")+
+        [["6 שעות",s6],["12 שעות",s12],["24 שעות",s24],["סה״כ תחזית",total]].map(x=>'<div><b>'+x[1].toFixed(1)+'</b><span>'+x[0]+' (מ״מ)</span></div>').join("")+
       '</div>'+
-      '<div class="chart">'+h.map(v=>'<i title="'+v+' מ&quot;מ" style="height:'+Math.max(3,v/top*100)+'%"></i>').join("")+'</div>'+
-      '<div class="axis"><span>עכשיו</span><span>+24 ש׳</span><span>+48 ש׳</span></div>'+
-      '<div class="peak">שיא גשם צפוי: '+(Math.max(...h)>0 ? fmt(peakTime) : "אין גשם צפוי")+'</div>';
+      '<div class="chart">'+h.map((v,i)=>'<i title="'+fmt(data.times[i])+': '+v+' מ״מ" style="height:'+Math.max(3,v/top*100)+'%"></i>').join("")+'</div>'+
+      '<div class="axis"><span>'+fmt(data.times[0])+'</span><span>'+fmt(data.times[h.length-1])+'</span></div>'+
+      '<div class="peak">'+(peak>0 ? 'שיא: '+peak.toFixed(1)+' מ״מ ב-6 שעות, עד '+fmt(data.times[peakIdx]) : 'אין גשם צפוי')+'</div>';
     el.querySelector("h2").textContent = rg.name;
     root.appendChild(el);
   });
