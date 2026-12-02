@@ -128,31 +128,41 @@ def main():
 
     s = session()
     idx = fetch_json(s)["data"]
-    runs = idx["model_map"]["cosmo"]
-    run = sorted(runs)[-1]
-    maps = runs[run]["il"]["Surface"]["precPoster"]["Z-2"]
-    times = sorted(maps)
-
-    series = {sid: [] for _g, _n, ss in GROUPS for sid, _x, _y in ss}
-    for t in times:
-        r = s.get(BASE + maps[t], timeout=60)
-        r.raise_for_status()
-        stats = sample(Image.open(io.BytesIO(r.content)))
-        for rid in series:
-            series[rid].append(stats[rid])
-
     iso = lambda t: t.replace(" ", "T") + "Z"  # IMS times are UTC (Z)
+    models = {}
+    for key in ("cosmo", "icon", "ifs"):
+        try:
+            runs = idx["model_map"][key]
+            run = sorted(runs)[-1]
+            maps = runs[run]["il"]["Surface"]["precPoster"]["Z-2"]
+            times = sorted(maps)
+            series = {sid: [] for _g, _n, ss in GROUPS for sid, _x, _y in ss}
+            for t in times:
+                r = s.get(BASE + maps[t], timeout=60)
+                r.raise_for_status()
+                im = Image.open(io.BytesIO(r.content))
+                if t == times[0]:
+                    print(key, "image size", im.size)  # check: same frame for all models?
+                st = sample(im)
+                for sid in series:
+                    series[sid].append(st[sid]["p90"])
+            models[key] = {"name": idx["models"][key]["name"], "run": iso(run),
+                           "times": [iso(t) for t in times], "streams": series}
+        except Exception as e:  # keep going if one model fails
+            print("model", key, "failed:", e)
+
+    c = models["cosmo"]
     data = {
-        "model_run": iso(run),
+        "model_run": c["run"],
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "step_hours": 6,
-        "times": [iso(t) for t in times],  # end of each 6h accumulation
+        "times": c["times"],  # end of each 6h accumulation
         "regions": [
             {"id": gid, "name": gname,
-             "streams": [{"id": sid, "name": name, "mm6": [p["p90"] for p in series[sid]]}
-                         for sid, name, _ in streams]}
+             "streams": [{"id": sid, "name": name, "mm6": c["streams"][sid]} for sid, name, _ in streams]}
             for gid, gname, streams in GROUPS
         ],
+        "models": models,
     }
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
