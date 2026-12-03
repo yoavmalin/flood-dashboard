@@ -242,11 +242,11 @@ function renderConc(){
     });
     const C=Math.max(0,...rows.map(r=>r.cons)), M=Math.max(0,...rows.map(r=>r.mx));
     const names=a=>a.map(r=>NAMES[r.sid]).join(", ");
-    let main = C>0 ? '<b>רמת סיכון '+LEVELS[C].label+'</b> ('+(Math.max(...rows.map(r=>r.n))>1?'המודלים מסכימים':'לפי מודל אחד בלבד')+'): '+names(rows.filter(r=>r.cons===C))
-      : (M>0 ? '<b>אין הסכמה בין המודלים</b>, אבל מודל אחד מצביע על סיכון' : '<b>אין סיכון משמעותי לשיטפון באף נחל</b>');
+    let main = C>0 ? '<b>סיכוי '+LEVELS[C].label+' לשיטפון</b> ('+(Math.max(...rows.map(r=>r.n))>1?'המודלים מסכימים':'לפי מודל אחד בלבד')+'): '+names(rows.filter(r=>r.cons===C))
+      : (M>0 ? '<b>אין הסכמה בין המודלים</b>, אבל מודל אחד מצביע על סיכוי לשיטפון' : '<b>אין סיכוי משמעותי לשיטפון באף נחל</b>');
     let sub="";
     const lower=rows.filter(r=>r.cons>0&&r.cons<C); if(lower.length) sub+='<p>רמה נמוכה יותר: '+lower.map(r=>NAMES[r.sid]+" ("+LEVELS[r.cons].label+")").join(", ")+'</p>';
-    const solo=rows.filter(r=>r.mx>r.cons); if(solo.length) sub+='<p class="sub">מודל אחד בלבד מזהה סיכון גבוה יותר: '+solo.map(r=>NAMES[r.sid]+" ("+LEVELS[r.mx].label+")").join(", ")+'</p>';
+    const solo=rows.filter(r=>r.mx>r.cons); if(solo.length) sub+='<p class="sub">מודל אחד בלבד מזהה סיכוי גבוה יותר לשיטפון: '+solo.map(r=>NAMES[r.sid]+" ("+LEVELS[r.mx].label+")").join(", ")+'</p>';
     if(rd&&+key<=today){ const act=[];
       Object.keys(dy.v).forEach(sid=>{ const hs=rd.hours.map((hh,i)=>[+new Date(hh),rd.streams[sid]?rd.streams[sid][i]:0]).filter(p=>dk(p[0]+18e5)===+key);
         let best=0; hs.forEach(p=>{ const s=hs.filter(q=>q[0]<=p[0]&&q[0]>p[0]-6*36e5).reduce((a,q)=>a+q[1],0); best=Math.max(best,s); });
