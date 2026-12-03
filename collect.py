@@ -133,25 +133,38 @@ def main():
     for key in ("cosmo", "icon", "ifs"):
         try:
             runs = idx["model_map"][key]
-            run = sorted(runs)[-1]
-            maps = runs[run]["il"]["Surface"]["precPoster"]["Z-2"]
-            times = sorted(maps)
-            series = {sid: [] for _g, _n, ss in GROUPS for sid, _x, _y in ss}
-            for t in times:
-                r = s.get(BASE + maps[t], timeout=60)
-                r.raise_for_status()
-                im = Image.open(io.BytesIO(r.content))
-                if t == times[0]:
-                    print(key, "image size", im.size)  # check: same frame for all models?
-                st = sample(im)
-                for sid in series:
-                    series[sid].append(st[sid]["p90"])
+            got = None
+            # newest run first; a run can be listed before its images are published (404) -> fall back
+            for run in sorted(runs, reverse=True):
+                maps = runs[run]["il"]["Surface"]["precPoster"]["Z-2"]
+                times, series = [], {sid: [] for _g, _n, ss in GROUPS for sid, _x, _y in ss}
+                for t in sorted(maps):
+                    r = s.get(BASE + maps[t], timeout=60)
+                    if r.status_code == 404:
+                        continue  # frame not published yet
+                    r.raise_for_status()
+                    im = Image.open(io.BytesIO(r.content))
+                    if not times:
+                        print(key, run, "image size", im.size)
+                    st = sample(im)
+                    times.append(t)
+                    for sid in series:
+                        series[sid].append(st[sid]["p90"])
+                if times:
+                    got = (run, times, series)
+                    break
+                print(key, "run", run, "has no published images yet, trying previous run")
+            if not got:
+                raise RuntimeError("no run with published images")
+            run, times, series = got
             models[key] = {"name": idx["models"][key]["name"], "run": iso(run),
                            "times": [iso(t) for t in times], "streams": series}
         except Exception as e:  # keep going if one model fails
             print("model", key, "failed:", e)
 
-    c = models["cosmo"]
+    if not models:
+        sys.exit("no model data collected; keeping previous data.json")
+    c = models.get("cosmo") or next(iter(models.values()))
     data = {
         "model_run": c["run"],
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
