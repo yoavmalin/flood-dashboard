@@ -38,6 +38,10 @@ h1{font-size:1.35rem;margin:0 0 4px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border-radius:999px;padding:3px 10px;font-size:.85rem}
 .chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+#conc{margin-top:18px}#conc h2{font-size:1.1rem;margin:0 0 8px}
+.day{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;border-inline-start:6px solid var(--c,var(--g))}
+.day h3{font-size:.95rem;margin:0 0 4px}.day p{margin:3px 0;font-size:.9rem}.day .sub{color:var(--mute);font-size:.82rem}
+#conc .note{font-size:.78rem;color:var(--mute);margin-top:4px}
 #cmp{margin-top:18px}#cmp h2{font-size:1.1rem;margin:0 0 8px}
 .ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
 .ctl button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:4px 12px;font:inherit;font-size:.85rem}
@@ -60,6 +64,11 @@ footer a{color:inherit}
   <div class="demo" id="demo">נתוני דמה – הדשבורד עדיין לא מחובר לנתונים אמיתיים.</div>
 </header>
 <main id="cards"></main>
+<section id="conc">
+  <h2>מסקנות לפי יום – באילו נחלים יש סיכוי לשיטפון</h2>
+  <div id="concList"></div>
+  <div class="note">המסקנה מבוססת על שלושת המודלים ועל ספי גשם שטרם כוילו. "מסכימים" = לפחות שני מודלים מגיעים לרמה. אינה תחליף ל<a href="https://ims.gov.il/he/floods_forecast" target="_blank" rel="noopener">תחזית השיטפונות הרשמית</a> ולאזהרות השירות.</div>
+</section>
 <section id="cmp">
   <h2>השוואת מודלים לפי אגן</h2>
   <div class="ctl" id="ctl"></div>
@@ -130,7 +139,7 @@ function barChart(h,times,levelOf,rid,cw){
     const dt=new Date(times[i]), cx=L+pw*i+pw/2, hh=Math.max(v>0?1.5:0.6,(H-B-y(v))), day=dt.toLocaleDateString("he-IL",{day:"numeric",month:"numeric"});
     s+='<rect x="'+(cx-bw/2).toFixed(1)+'" y="'+(H-B-hh).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="1.5" fill="'+cols[levelOf(v)]+'"><title>'+fmt(times[i])+': '+v+' מ״מ ב-6 שעות</title></rect>';
     s+='<line x1="'+cx.toFixed(1)+'" y1="'+(H-B)+'" x2="'+cx.toFixed(1)+'" y2="'+(H-B+3)+'" stroke="var(--mute)"/>';
-    s+='<text x="'+cx.toFixed(1)+'" y="'+(H-B+13)+'" text-anchor="middle" font-size="9" fill="var(--mute)">'+dt.toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-digit",hour12:false})+'</text>';
+    s+='<text x="'+cx.toFixed(1)+'" y="'+(H-B+13)+'" text-anchor="middle" font-size="9" fill="var(--mute)">'+(pw>=34?dt.toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-digit",hour12:false}):dt.toLocaleTimeString("he-IL",{hour:"2-digit",hour12:false}).slice(0,2))+'</text>';
     if(day!==pd){ s+='<text x="'+cx.toFixed(1)+'" y="'+(H-B+25)+'" text-anchor="middle" font-size="9" font-weight="700" fill="var(--ink)">'+day+'</text>'; pd=day; }
   });
   return s+'</svg><div class="peak" style="margin:2px 0 0">מ״מ גשם חזוי ל-6 שעות; כל עמודה מסתיימת בשעה שמתחתיה</div>';
@@ -213,7 +222,42 @@ function renderCmp(){
     return '<div class="mc"><h3>'+NAMES[sid]+'</h3><div class="tot">קווים: גשם חזוי שנצבר ב-6 השעות שהסתיימו בשעה שבציר (מ״מ)</div><svg viewBox="0 0 '+W+' '+(H+RH+(RH?6:0))+'">'+ax+gy+lines+bars+'</svg><div class="tot">סה״כ חזוי בטווח (מ״מ): '+tot+'</div>'+(rtot?'<div class="tot">סה״כ בפועל לפי מכ״ם בטווח: '+rtot+' מ״מ</div>':'')+'</div>';
   }).join("");
 }
-async function tick(){ const d=await loadData(); render(d); CMP.data=d; CMP.radar=await loadRadar(); renderCmp(); }
+function renderConc(){
+  const d=CMP.data, box=document.getElementById("concList"); if(!d||!d.models){ box.innerHTML=""; return; }
+  const rid={}; d.regions.forEach(r=>(r.streams||[]).forEach(s=>rid[s.id]=r.id));
+  const lv=(sid,v)=>{ const t=CONFIG.thresholds[rid[sid]]||[5,12,25]; return v>=t[2]?3:v>=t[1]?2:v>=t[0]?1:0; };
+  const dk=ms=>{ const x=new Date(ms); return x.getFullYear()*10000+(x.getMonth()+1)*100+x.getDate(); };
+  const today=dk(Date.now()), days={};
+  Object.keys(d.models).forEach(k=>{ const m=d.models[k];
+    m.times.forEach((tt,i)=>{ const mid=+new Date(tt)-3*36e5, key=dk(mid); if(key<today) return;
+      const dy=days[key]||(days[key]={ms:mid,v:{}});
+      Object.keys(m.streams).forEach(sid=>{ ((dy.v[sid]||(dy.v[sid]={}))[k]||(dy.v[sid][k]=[])).push(m.streams[sid][i]||0); }); }); });
+  const rd=CMP.radar;
+  box.innerHTML=Object.keys(days).sort().map(key=>{
+    const dy=days[key], rows=[];
+    Object.keys(dy.v).forEach(sid=>{
+      const lvls=Object.keys(dy.v[sid]).map(k=>lv(sid,Math.max(...dy.v[sid][k]))).sort((a,b)=>b-a);
+      const cons=lvls.length>1?lvls[1]:lvls[0], mx=lvls[0];
+      rows.push({sid,cons,mx,n:lvls.length,agree:lvls.filter(l=>l>=mx).length});
+    });
+    const C=Math.max(0,...rows.map(r=>r.cons)), M=Math.max(0,...rows.map(r=>r.mx));
+    const names=a=>a.map(r=>NAMES[r.sid]).join(", ");
+    let main = C>0 ? '<b>רמת סיכון '+LEVELS[C].label+'</b> ('+(Math.max(...rows.map(r=>r.n))>1?'המודלים מסכימים':'לפי מודל אחד בלבד')+'): '+names(rows.filter(r=>r.cons===C))
+      : (M>0 ? '<b>אין הסכמה בין המודלים</b>, אבל מודל אחד מצביע על סיכון' : '<b>אין סיכון משמעותי לשיטפון באף נחל</b>');
+    let sub="";
+    const lower=rows.filter(r=>r.cons>0&&r.cons<C); if(lower.length) sub+='<p>רמה נמוכה יותר: '+lower.map(r=>NAMES[r.sid]+" ("+LEVELS[r.cons].label+")").join(", ")+'</p>';
+    const solo=rows.filter(r=>r.mx>r.cons); if(solo.length) sub+='<p class="sub">מודל אחד בלבד מזהה סיכון גבוה יותר: '+solo.map(r=>NAMES[r.sid]+" ("+LEVELS[r.mx].label+")").join(", ")+'</p>';
+    if(rd&&+key<=today){ const act=[];
+      Object.keys(dy.v).forEach(sid=>{ const hs=rd.hours.map((hh,i)=>[+new Date(hh),rd.streams[sid]?rd.streams[sid][i]:0]).filter(p=>dk(p[0]+18e5)===+key);
+        let best=0; hs.forEach(p=>{ const s=hs.filter(q=>q[0]<=p[0]&&q[0]>p[0]-6*36e5).reduce((a,q)=>a+q[1],0); best=Math.max(best,s); });
+        if(lv(sid,best)>0) act.push(NAMES[sid]+" "+best.toFixed(1)+" מ״מ"); });
+      if(hs0(rd,key,dk)) sub+='<p class="sub">מכ״ם בפועל (מקסימום ב-6 שעות): '+(act.length?act.join(", "):"לא נמדד גשם משמעותי באגנים")+'</p>'; }
+    const date=new Date(dy.ms).toLocaleDateString("he-IL",{weekday:"long",day:"numeric",month:"numeric"});
+    return '<div class="day '+LEVELS[C].cls+'"><h3>'+date+'</h3><p>'+main+'</p>'+sub+'</div>';
+  }).join("");
+}
+function hs0(rd,key,dk){ return rd.hours.some(hh=>dk(+new Date(hh)+18e5)===+key); }
+async function tick(){ const d=await loadData(); render(d); CMP.data=d; CMP.radar=await loadRadar(); renderConc(); renderCmp(); }
 tick();
 setInterval(tick, CONFIG.refreshMinutes*60e3);
 </script>
