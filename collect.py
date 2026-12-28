@@ -100,20 +100,37 @@ def sample(img):
     return out
 
 
+def get_retry(s, url, attempts=4, **kw):
+    """GET with retries on connection errors and 5xx; 404 is returned as-is
+    (a frame that is not published yet). Raises after the last attempt."""
+    last = None
+    for attempt in range(attempts):
+        try:
+            r = s.get(url, **kw)
+            if r.ok or r.status_code == 404:
+                return r
+            last = requests.HTTPError(f"{r.status_code} for {url}", response=r)
+            print(f"GET {url} -> {r.status_code} (attempt {attempt + 1}/{attempts})", flush=True)
+        except requests.RequestException as e:
+            last = e
+            print(f"GET {url} failed: {e!r} (attempt {attempt + 1}/{attempts})", flush=True)
+        if attempt < attempts - 1:
+            time.sleep(3 * (attempt + 1))
+    raise last
+
+
 def session():
     s = requests.Session()
     s.headers.update({"User-Agent": UA, "Accept-Language": "he,en;q=0.8"})
-    s.get(BASE + "/he/ModelMapPanel", timeout=30)  # picks up cookies
+    get_retry(s, BASE + "/he/ModelMapPanel", timeout=30)  # picks up cookies
     return s
 
 
 def fetch_json(s):
-    for attempt in range(3):
-        r = s.get(INDEX, timeout=30, headers={"Accept": "application/json", "Referer": BASE + "/he/ModelMapPanel"})
-        if r.ok:
-            return r.json()
-        time.sleep(3)
+    r = get_retry(s, INDEX, timeout=30,
+                  headers={"Accept": "application/json", "Referer": BASE + "/he/ModelMapPanel"})
     r.raise_for_status()
+    return r.json()
 
 
 def main():
@@ -139,7 +156,7 @@ def main():
                 maps = runs[run]["il"]["Surface"]["precPoster"]["Z-2"]
                 times, series = [], {sid: [] for _g, _n, ss in GROUPS for sid, _x, _y in ss}
                 for t in sorted(maps):
-                    r = s.get(BASE + maps[t], timeout=60)
+                    r = get_retry(s, BASE + maps[t], timeout=60)
                     if r.status_code == 404:
                         continue  # frame not published yet
                     r.raise_for_status()
@@ -160,7 +177,9 @@ def main():
             models[key] = {"name": idx["models"][key]["name"], "run": iso(run),
                            "times": [iso(t) for t in times], "streams": series}
         except Exception as e:  # keep going if one model fails
-            print("model", key, "failed:", e)
+            import traceback
+            print(f"::warning::model {key} failed: {e!r}", flush=True)
+            traceback.print_exc()
 
     if not models:
         sys.exit("no model data collected; keeping previous data.json")
@@ -179,7 +198,7 @@ def main():
     }
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    print("wrote", a.out, "run", run, "images", len(times))
+    print("wrote", a.out, "run", c["run"], "images", len(c["times"]))
 
 
 if __name__ == "__main__":
